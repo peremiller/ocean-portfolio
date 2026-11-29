@@ -71,7 +71,7 @@ test("photo read failure and cancellation keep the form available for retry", ()
 test("pending storage write failure preserves existing state and submission form", () => {
   const body = source.match(/function savePendingShips\(next: Project\[\]\) \{([\s\S]*?)\n  \}/);
   assert.ok(body);
-  const save = new Function("next", "localStorage", "setPendingShips", body[1]);
+  const save = new Function("storageReadyRef", "next", "localStorage", "setPendingShips", body[1]).bind(null, { current: true });
   const previous = [{ id: "old" }];
   const next = [...previous, { id: "new" }];
   let state = previous;
@@ -92,7 +92,7 @@ test("pending storage write failure preserves existing state and submission form
 test("custom ship removal retains state on storage failure", () => {
   const body = source.match(/function saveCustomShips\(next: Project\[\]\) \{([\s\S]*?)\n  \}/);
   assert.ok(body);
-  const save = new Function("next", "localStorage", "setFleet", body[1]);
+  const save = new Function("storageReadyRef", "next", "localStorage", "setFleet", body[1]).bind(null, { current: true });
   const prior = [{ id: "starter", custom: false }, { id: "custom", custom: true }];
   let state = prior;
   let stored = JSON.stringify([prior[1]]);
@@ -117,7 +117,7 @@ test("silent write rejection does not change displayed fleet or pending records"
   for (const [fn, setter] of [["saveCustomShips", "setFleet"], ["savePendingShips", "setPendingShips"]]) {
     const start = source.indexOf("function " + fn + "(");
     const body = source.slice(source.indexOf("{", start) + 1, source.indexOf("\n  }", start));
-    const save = new Function("next", "localStorage", setter, body);
+    const save = new Function("storageReadyRef", "next", "localStorage", setter, body).bind(null, { current: true });
     const prior = [{ id: "old", custom: true }];
     let state = prior;
     assert.throws(() => save([{ id: "new", custom: true }], {
@@ -146,4 +146,20 @@ test("approval retry after pending write failure does not duplicate approved shi
   assert.equal(fleet.filter(ship => ship.id === project.id).length, 1);
   assert.equal(pending.length, 0);
   assert.match(toast, /was approved locally/);
+});
+
+
+test("unreadable or not yet loaded fleet storage cannot be overwritten", () => {
+  for (const [fn, setter] of [["saveCustomShips", "setFleet"], ["savePendingShips", "setPendingShips"]]) {
+    const start = source.indexOf("function " + fn + "(");
+    const body = source.slice(source.indexOf("{", start) + 1, source.indexOf("\n  }", start));
+    const save = new Function("storageReadyRef", "next", "localStorage", setter, body);
+    let writes = 0, stateChanges = 0;
+    assert.throws(() => save({ current: false }, [], { setItem() { writes++; } }, () => { stateChanges++; }), /not safely loaded/);
+    assert.equal(writes, 0);
+    assert.equal(stateChanges, 0);
+  }
+  assert.match(source, /const storageReadyRef = useRef\(false\)/);
+  assert.match(source, /!Array\.isArray\(saved\) \|\| !Array\.isArray\(pending\)/);
+  assert.match(source, /storageReadyRef\.current = true;\s*\} catch \{\s*storageReadyRef\.current = false;/);
 });
