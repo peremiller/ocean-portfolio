@@ -213,15 +213,24 @@ export default function Home() {
   const ambientRef = useRef<AmbientSound | null>(null);
   const audioGenerationRef = useRef(0);
   const rippleIdRef = useRef(0);
+  const storageReadyRef = useRef(false);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       try {
         const saved = JSON.parse(localStorage.getItem("aj-fleet:custom-ships") || "[]") as Project[];
         const pending = JSON.parse(localStorage.getItem("aj-fleet:pending-ships") || "[]") as Project[];
+        if (!Array.isArray(saved) || !Array.isArray(pending) ||
+            [...saved, ...pending].some((ship) => !ship || typeof ship !== "object" || Array.isArray(ship))) {
+          throw new Error("Invalid fleet storage");
+        }
         setFleet([...starterProjects, ...saved.filter((ship) => ship.custom)]);
         setPendingShips(pending.filter((ship) => ship.custom));
-      } catch { /* keep the starter fleet */ }
+        storageReadyRef.current = true;
+      } catch {
+        storageReadyRef.current = false;
+        setToast("Saved fleet could not be read. Existing storage is preserved; reload after checking browser storage.");
+      }
     });
     return () => cancelAnimationFrame(frame);
   }, []);
@@ -552,6 +561,7 @@ export default function Home() {
   }
 
   function saveCustomShips(next: Project[]) {
+    if (!storageReadyRef.current) throw new Error("Fleet storage not safely loaded");
     const serialized = JSON.stringify(next.filter((ship) => ship.custom));
     localStorage.setItem("aj-fleet:custom-ships", serialized);
     if (localStorage.getItem("aj-fleet:custom-ships") !== serialized) throw new Error("Fleet write not verified");
@@ -559,6 +569,7 @@ export default function Home() {
   }
 
   function savePendingShips(next: Project[]) {
+    if (!storageReadyRef.current) throw new Error("Fleet storage not safely loaded");
     const serialized = JSON.stringify(next);
     localStorage.setItem("aj-fleet:pending-ships", serialized);
     if (localStorage.getItem("aj-fleet:pending-ships") !== serialized) throw new Error("Fleet write not verified");
